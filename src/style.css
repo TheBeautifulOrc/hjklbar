@@ -1,0 +1,82 @@
+/* Override anything here in ~/.config/hjklbar/style.css */
+window.hjklbar { background: transparent; }
+/* Fully transparent windows are never drawn, and then get no clicks */
+window.hjklbar-scrim { background: rgba(0, 0, 0, 0.01); }
+
+.hjklbar, .hjklbar popover {
+  font-family: Roboto, Arial, "Symbols Nerd Font", sans-serif;
+  font-size: 13px;
+  color: white;
+}
+
+/* ---- bar ---- */
+.pill {
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 20px;
+  padding: 0 10px;
+  min-height: 34px;
+  border: none;
+  box-shadow: none;
+}
+.pill:hover { background: rgba(40, 40, 40, 0.7); }
+.pill.selected { background: rgba(255, 255, 255, 0.9); color: black; }
+.pill.open { background: rgba(255, 255, 255, 0.25); color: white; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6); }
+.pill.medium { color: yellow; }
+.pill.heavy { color: orange; }
+.pill.critical { color: #ff5555; }
+.pill.selected.medium, .pill.selected.heavy, .pill.selected.critical { color: black; }
+
+.workspaces { padding: 0 4px; }
+.workspace { padding: 0 8px; border-radius: 20px; opacity: 0.6; }
+.workspace.active { opacity: 1; font-weight: bold; }
+
+/* ---- drop-downs ---- */
+.hjklbar popover, .hjklbar popover > contents { background: transparent; border: none; box-shadow: none; padding: 0; margin: 0; }
+.panel {
+  background: rgba(16, 16, 16, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 16px;
+  padding: 14px;
+  min-width: 300px;
+}
+.heading { font-weight: bold; margin-top: 4px; }
+.big { font-size: 22px; font-weight: bold; }
+.dim { color: rgba(255, 255, 255, 0.6); }
+.note { color: #ffcc66; }
+.icon { font-size: 16px; min-width: 20px; }
+.graph { color: white; background: rgba(255, 255, 255, 0.05); border-radius: 8px; }
+
+.panel button {
+  background: rgba(255, 255, 255, 0.08);
+  color: white; border: none; box-shadow: none; text-shadow: none;
+  border-radius: 10px; padding: 7px 10px; min-height: 0; font-weight: normal;
+}
+.panel button:hover { background: rgba(255, 255, 255, 0.16); }
+.panel button.armed, .panel button.armed:hover { background: #b3372f; }
+.panel button.row { background: transparent; }
+.panel button.row:hover { background: rgba(255, 255, 255, 0.1); }
+.panel button.row.active { background: rgba(255, 255, 255, 0.14); }
+.panel button.stepper { background: transparent; padding: 6px 10px; }
+.panel button.stepper:hover { background: rgba(255, 255, 255, 0.06); }
+.stepper .arrow { padding: 0 8px; font-size: 16px; }
+
+.panel button:focus, .panel scale:focus, .panel switch:focus,
+.panel entry:focus-within, .panel calendar:focus {
+  outline: 2px solid white; outline-offset: -1px;
+}
+.panel scale { padding: 6px 8px; border-radius: 10px; }
+.panel scale trough { background: rgba(255, 255, 255, 0.18); min-height: 6px; border-radius: 6px; border: none; }
+.panel scale highlight { margin: 0; min-width: 0; background: white; border-radius: 6px; border: none; min-height: 6px; }
+.panel scale slider { background: white; min-width: 14px; min-height: 14px; margin: -4px 0; padding: 0; border-radius: 14px; border: none; box-shadow: none; }
+.panel switch { background: rgba(255, 255, 255, 0.18); border: none; border-radius: 14px; }
+.panel switch:checked { background: #3a8f4d; }
+.panel switch slider { background: white; }
+.panel progressbar trough { background: rgba(255, 255, 255, 0.14); min-height: 6px; min-width: 0; margin: 0; border: none; border-radius: 6px; }
+.panel progressbar progress { background: white; min-height: 6px; min-width: 0; margin: 0; border: none; border-radius: 6px; }
+.panel entry { background: rgba(255, 255, 255, 0.1); color: white; border: none; border-radius: 10px; box-shadow: none; }
+.panel calendar { background: transparent; color: white; border: none; }
+.panel calendar > grid > label.today { box-shadow: inset 0 0 0 1px white; border-radius: 8px; }
+.panel calendar > grid > label.day-number:selected { background: white; color: black; border-radius: 8px; }
+.panel calendar > grid > label.other-month { color: rgba(255, 255, 255, 0.3); }
+.panel calendar > header { border: none; }
+.panel calendar button { background: transparent; }

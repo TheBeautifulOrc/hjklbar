@@ -1,0 +1,42 @@
+# Builds the committed state of the checkout this file is in:
+#   git pull && cd arch && makepkg -si
+pkgname=hjklbar-git
+# Computed here, not in pkgver(), so that makepkg doesn't edit this tracked file
+pkgver=0.1.0.r$(git -C "${startdir%/*}" rev-list --count HEAD).g$(git -C "${startdir%/*}" rev-parse --short HEAD)
+pkgrel=1
+pkgdesc='Status bar for Hyprland with keyboard-driven drop-downs'
+arch=(x86_64 aarch64)
+url='https://github.com/TheBeautifulOrc/hjklbar'
+depends=(gcc-libs glib2 glibc gtk4 gtk4-layer-shell libpulse ttf-nerd-fonts-symbols)
+makedepends=(cargo git)
+optdepends=('hyprland: workspaces and display setup'
+            'networkmanager: network panel'
+            'bluez: Bluetooth panel'
+            'nvidia-utils: NVIDIA graphics details')
+options=(!debug)
+provides=(hjklbar)
+conflicts=(hjklbar)
+source=("hjklbar::git+file://${startdir%/*}")
+sha256sums=(SKIP)
+
+prepare() {
+  cd hjklbar
+  cargo fetch --locked
+}
+
+build() {
+  cd hjklbar
+  CARGO_TARGET_DIR=target cargo build --frozen --release
+}
+
+check() {
+  cd hjklbar
+  CARGO_TARGET_DIR=target cargo test --frozen --release
+}
+
+package() {
+  cd hjklbar
+  install -Dm755 target/release/hjklbar "$pkgdir/usr/bin/hjklbar"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/hjklbar/README.md"
+  install -Dm644 src/style.css "$pkgdir/usr/share/doc/hjklbar/style.css"
+}
