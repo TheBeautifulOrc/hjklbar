@@ -257,7 +257,8 @@ impl Bar {
                 Key::Escape | Key::q => self.leave(),
                 k => match k.to_unicode().and_then(|c| c.to_digit(10)) {
                     Some(d) => {
-                        crate::hypr::focus_workspace(if d == 0 { 10 } else { d as i64 });
+                        let id = crate::hypr::target(&self.ctx.hypr.borrow(), &self.monitor.connector().unwrap_or_default(), if d == 0 { 10 } else { d as i64 });
+                        crate::hypr::focus_workspace(id);
                         self.leave();
                     }
                     None => return false,
@@ -356,8 +357,11 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
             let name = m.connector().unwrap_or_default();
             let here = st.monitors.iter().find(|x| x.name == name);
             pill.set_visible(!st.workspaces.is_empty());
+            // Workspaces of another block (a screen that was unplugged) keep their full name
+            let block = here.map(|h| crate::hypr::base(h.active));
             for ws in st.workspaces.iter().filter(|x| here.is_none() || x.monitor == name) {
-                let l = label(&ws.name, "workspace");
+                let text = if block.is_none_or(|b| crate::hypr::base(ws.id) == b) { crate::hypr::short(ws) } else { ws.name.clone() };
+                let l = label(&text, "workspace");
                 if here.map_or_else(|| st.monitors.iter().any(|m| m.active == ws.id), |h| h.active == ws.id) {
                     l.add_css_class("active");
                 }

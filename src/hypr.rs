@@ -85,6 +85,28 @@ pub fn state() -> State {
     State { workspaces, monitors }
 }
 
+// Each screen has its own block of ten workspaces (1-10, 11-20, ...) and all
+// screens switch together, so the bar shows only the last digit.
+
+/// Workspace 12 -> 2, workspace 20 -> 10
+pub fn digit(id: i64) -> i64 {
+    (id - 1).rem_euclid(10) + 1
+}
+/// First workspace of the block that `id` is in, minus one: 12 -> 10
+pub fn base(id: i64) -> i64 {
+    (id - 1).div_euclid(10) * 10
+}
+/// What the bar shows for a workspace: the last digit, or the name for named ones
+pub fn short(ws: &Workspace) -> String {
+    if ws.id >= 1 && ws.name == ws.id.to_string() { (ws.id % 10).to_string() } else { ws.name.clone() }
+}
+/// Workspace with digit `d` (1-10) in the block of the screen `monitor`
+/// (the focused one if empty or unknown)
+pub fn target(st: &State, monitor: &str, d: i64) -> i64 {
+    let m = st.monitors.iter().find(|m| m.name == monitor).or_else(|| st.monitors.iter().find(|m| m.focused));
+    m.map_or(0, |m| if m.active >= 1 { base(m.active) } else { 0 }) + d
+}
+
 pub fn clients() -> Vec<Client> {
     list(&json("clients"))
         .iter()
@@ -270,6 +292,16 @@ pub fn save(displays: &[Display]) -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workspaces_show_their_last_digit_and_stay_on_their_screen() {
+        assert_eq!((digit(2), digit(12), digit(20), digit(21)), (2, 2, 10, 1));
+        assert_eq!((base(1), base(10), base(11), base(30)), (0, 0, 10, 20));
+        let ws = |id: i64, name: &str| Workspace { id, name: name.into(), monitor: String::new() };
+        assert_eq!((short(&ws(12, "12")), short(&ws(20, "20")), short(&ws(3, "web"))), ("2".into(), "0".into(), "web".to_string()));
+        let mon = |name: &str, active, focused| Mon { name: name.into(), active, focused };
+        let st = State { workspaces: vec![], monitors: vec![mon("DP-1", 4, false), mon("DP-3", 14, true)] };
+        assert_eq!((target(&st, "DP-1", 2), target(&st, "", 10), target(&st, "HDMI-A-1", 3)), (2, 20, 13));
+    }
     fn laptop() -> Display {
         parse_display(&serde_json::json!({
             "name": "eDP-1", "description": "LG", "width": 1920, "height": 1080, "refreshRate": 60.02, "x": 0, "y": 0,
