@@ -135,16 +135,18 @@ pub async fn network(bus: &gio::DBusConnection) -> Net {
     let Some(root) = iface(NM_PATH, "") else { return Net::default() };
     let mut n = Net { available: true, wifi_enabled: get(Some(root), "WirelessEnabled").unwrap_or(false), ..Default::default() };
 
-    // Match saved profiles to networks by SSID
-    let mut saved: HashMap<Vec<u8>, String> = HashMap::new();
+    // Saved profiles by SSID. There can be several: one per Wi-Fi adapter the network was used with.
+    let mut saved: HashMap<Vec<u8>, Vec<Profile>> = HashMap::new();
     for (p, _) in o.iter().filter(|(_, i)| i.contains_key(&format!("{NM}.Settings.Connection"))) {
         if let Ok(v) = call(bus, NM, p, &format!("{NM}.Settings.Connection"), "GetSettings", None, 2000).await {
-            for (section, v) in entries(&v.child_value(0)) {
-                if section == "802-11-wireless" {
-                    if let Some(s) = get::<Vec<u8>>(Some(&props(&v)), "ssid") {
-                        saved.insert(s, p.clone());
-                    }
-                }
+            let sections: HashMap<String, Props> = entries(&v.child_value(0)).map(|(k, v)| (k, props(&v))).collect();
+            let wifi = sections.get("802-11-wireless");
+            if let Some(ssid) = get::<Vec<u8>>(wifi, "ssid") {
+                saved.entry(ssid).or_default().push(Profile {
+                    path: p.clone(),
+                    interface: string(sections.get("connection"), "interface-name"),
+                    mac: get(wifi, "mac-address").unwrap_or_default(),
+                });
             }
         }
     }
@@ -173,6 +175,7 @@ pub async fn network(bus: &gio::DBusConnection) -> Net {
         }
         if kind == 2 && n.wifi_device.is_none() {
             n.wifi_device = Some(p.clone());
+            let (ifname, hw) = (string(Some(d), "Interface"), mac(&string(Some(d), "HwAddress")));
             if n.interface.is_empty() {
                 n.interface = string(Some(d), "Interface");
             }
@@ -192,7 +195,7 @@ pub async fn network(bus: &gio::DBusConnection) -> Net {
                     ssid: String::from_utf8_lossy(&raw).into_owned(),
                     strength: get(ap, "Strength").unwrap_or(0),
                     security: security(flag("Flags"), flag("WpaFlags"), flag("RsnFlags")),
-                    saved: saved.get(&raw).cloned(),
+                    saved: usable(saved.get(&raw), &ifname, &hw),
                 };
                 if entry.active {
                     n.ssid = Some(entry.ssid.clone());
@@ -208,6 +211,27 @@ pub async fn network(bus: &gio::DBusConnection) -> Net {
         }
     }
     n
+}
+
+/// A saved Wi-Fi profile. It can be tied to one interface name or MAC address.
+#[derive(Debug)]
+struct Profile {
+    path: String,
+    interface: String,
+    mac: Vec<u8>,
+}
+
+/// The saved profile NetworkManager will activate on this device, if any. A profile tied to another
+/// interface or MAC address is refused ("profile is not compatible with device"); old adapters leave
+/// such profiles behind, e.g. for wlan1. Profiles tied to this device come first, then the oldest.
+fn usable(profiles: Option<&Vec<Profile>>, interface: &str, mac: &[u8]) -> Option<String> {
+    let fits = |p: &&Profile| (p.interface.is_empty() || p.interface == interface) && (p.mac.is_empty() || p.mac == mac);
+    profiles?.iter().filter(fits).min_by_key(|p| (p.interface.is_empty() && p.mac.is_empty(), p.path.len(), p.path.clone())).map(|p| p.path.clone())
+}
+
+/// "0C:DD:24:81:D0:F8" as bytes
+fn mac(s: &str) -> Vec<u8> {
+    s.split(':').filter_map(|h| u8::from_str_radix(h, 16).ok()).collect()
 }
 
 pub async fn set_wifi(bus: &gio::DBusConnection, on: bool) -> Result<(), String> {
@@ -330,6 +354,23 @@ mod tests {
         assert_eq!(security(1, 0, 0x588), Security::Psk); // WPA2/WPA3 mixed
         assert_eq!(security(1, 0, 0x488), Security::Sae);
         assert_eq!(security(1, 0, 0x288), Security::Enterprise);
+    }
+    #[test]
+    fn only_profiles_for_this_device_are_used() {
+        let p = |path: &str, interface: &str, mac: &[u8]| Profile { path: path.into(), interface: interface.into(), mac: mac.into() };
+        let hw = [0x0c, 0xdd, 0x24, 0x81, 0xd0, 0xf8];
+        assert_eq!(mac("0C:DD:24:81:D0:F8"), hw);
+        // The real case: a duplicate tied to an adapter that is gone
+        let both = vec![p("/s/13", "wlan1", &[]), p("/s/2", "wlan0", &[])];
+        assert_eq!(usable(Some(&both), "wlan0", &hw).as_deref(), Some("/s/2"));
+        // Tied to this device beats untied
+        let mixed = vec![p("/s/1", "", &[]), p("/s/9", "wlan0", &[])];
+        assert_eq!(usable(Some(&mixed), "wlan0", &hw).as_deref(), Some("/s/9"));
+        // Untied fits any device
+        assert_eq!(usable(Some(&vec![p("/s/1", "", &[])]), "wlan0", &hw).as_deref(), Some("/s/1"));
+        // Only other devices: treated as not saved, so the password is asked
+        assert_eq!(usable(Some(&vec![p("/s/1", "wlan1", &[]), p("/s/2", "", &[1, 2, 3, 4, 5, 6])]), "wlan0", &hw), None);
+        assert_eq!(usable(None, "wlan0", &hw), None);
     }
     #[test]
     fn settings_have_the_right_dbus_type() {
