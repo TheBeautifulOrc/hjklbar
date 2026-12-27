@@ -651,13 +651,18 @@ fn clock(p: &gtk4::Box) {
 
 fn power(ctx: &Rc<Ctx>, p: &gtk4::Box) {
     heading(p, "Power");
-    let buttons = [("Shut down", "PowerOff", "Shutting down…"), ("Restart", "Reboot", "Restarting…")].map(|(name, method, busy)| (button(name), name, method, busy));
+    let harmless = |method| matches!(method, "Sleep" | "Hibernate");
+    let buttons: Vec<_> = [("Sleep", "Sleep", "Going to sleep…"), ("Hibernate", "Hibernate", "Hibernating…"), ("Shut down", "PowerOff", "Shutting down…"), ("Restart", "Reboot", "Restarting…")]
+        .into_iter()
+        .filter(|(_, method, _)| !harmless(method) || ctx.bus.as_ref().is_some_and(|b| dbus::can(b, method)))
+        .map(|(name, method, busy)| (button(name), name, method, busy))
+        .collect();
     for (b, ..) in &buttons {
         p.append(b);
     }
     let note = note(p);
     for (b, name, method, busy) in buttons {
-        // The first press only arms the button; moving away disarms it
+        // The first press only arms the button; moving away disarms it. Sleeping loses nothing, so it needs no second press.
         let armed = Rc::new(Cell::new(false));
         let a = armed.clone();
         b.connect_has_focus_notify(move |b| {
@@ -668,7 +673,7 @@ fn power(ctx: &Rc<Ctx>, p: &gtk4::Box) {
         });
         let (c, note) = (ctx.clone(), note.clone());
         b.connect_clicked(move |b| {
-            if !armed.replace(true) {
+            if !harmless(method) && !armed.replace(true) {
                 b.grab_focus();
                 b.set_label(&format!("{name}: press again to confirm"));
                 b.add_css_class("armed");

@@ -64,9 +64,18 @@ pub fn set_brightness(bus: &gio::DBusConnection, device: &str, value: u64) {
     });
 }
 
-/// `method` is "PowerOff" or "Reboot".
+/// `method` is "Sleep", "Hibernate", "PowerOff" or "Reboot". Sleep is what systemd is set up for: suspend, hibernate or one after the other.
 pub async fn power(bus: &gio::DBusConnection, method: &str) -> Result<(), String> {
-    call(bus, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", method, Some((true,).to_variant()), 60_000).await.map(drop)
+    // Sleep takes flags, the others whether they may ask for a password
+    let args = if method == "Sleep" { (0u64,).to_variant() } else { (true,).to_variant() };
+    call(bus, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", method, Some(args), 60_000).await.map(drop)
+}
+
+/// Whether logind would do this right now without a password. Hibernation, for one, needs enough swap on a disk.
+/// Waits for the answer, so that the panel opens with the right buttons; logind replies within milliseconds.
+pub fn can(bus: &gio::DBusConnection, method: &str) -> bool {
+    bus.call_sync(Some("org.freedesktop.login1"), "/org/freedesktop/login1", "org.freedesktop.login1.Manager", &format!("Can{method}"), None, None, gio::DBusCallFlags::NONE, 500, gio::Cancellable::NONE)
+        .is_ok_and(|v| v.child_value(0).str() == Some("yes"))
 }
 
 // ------------------------------------------------------------- network

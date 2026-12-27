@@ -28,7 +28,8 @@ Hyprland (`hyprland.lua`):
 | Esc | leave | back to the bar |
 
 `h` `j` `k` `l` work like the arrow keys everywhere, including sliders and the calendar, except while typing
-a password. The power button's actions need a second press to confirm.
+a password. Shutting down and restarting need a second press to confirm.
+Sleep and Hibernate only show up if the machine can do it.
 
 Mouse: click an item to open it, click elsewhere to close, scroll on volume or brightness.
 `hjklbar open NAME` opens a drop-down directly; `hjklbar --help` lists the names.
