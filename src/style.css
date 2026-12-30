@@ -72,7 +72,7 @@ window.hjklbar-scrim { background: rgba(0, 0, 0, 0.01); }
 /* Every row of a card gets the same room inside as a choice button, so that text lines up and hover and focus
    backgrounds don't touch it */
 .panel .group > * { padding-left: 8px; padding-right: 8px; }
-.panel .group > button.stepper { padding-top: 6px; padding-bottom: 6px; }
+.panel .group > button.stepper { padding: 6px 8px; }
 /* A list in the middle of a card, like "Only on this machine" */
 .panel .group .subsection { font-size: 12px; opacity: 0.7; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 /* A setting at its default shows its value grey */

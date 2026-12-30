@@ -1,6 +1,8 @@
 //! The settings program: this machine's settings, kept by a separate program that the gear drop-down talks to.
 //! It is `$HJKLBAR_SETTINGS`, else `~/.config/system/device`; the JSON it speaks is described in the README.
 use gtk4::gio;
+use serde::Deserialize;
+use serde_json::Value;
 use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -31,6 +33,82 @@ pub async fn run(command: &str, input: Option<String>) -> Result<String, String>
         });
     }
     Ok(out.map(|o| o.to_string()).unwrap_or_default())
+}
+
+/// A page of settings
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Page {
+    pub title: String,
+    /// The drop-down it belongs in, if not the settings
+    pub place: Option<String>,
+    pub fields: Vec<Spec>,
+}
+
+/// One field, as the settings program describes it
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Spec {
+    pub id: String,
+    pub label: String,
+    /// "text", "switch", "choice", "slider", "list" or "heading"
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub value: Value,
+    /// The value that means "as shared"
+    pub default: Value,
+    pub help: Option<String>,
+    pub placeholder: Option<String>,
+    pub options: Vec<String>,
+    /// The name of a list's add button
+    pub add: Option<String>,
+    /// "programs": suggest program names and mark those that aren't one
+    pub complete: Option<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub unit: String,
+    pub can_be_off: bool,
+    pub disabled: bool,
+    pub disabled_by: Option<DisabledBy>,
+    /// The screen it belongs to, for the display drop-down
+    pub screen: Option<String>,
+}
+
+/// Greys a field out while another field has a value
+#[derive(Deserialize, Clone, Debug)]
+pub struct DisabledBy {
+    pub id: String,
+    pub value: Value,
+}
+
+impl Spec {
+    pub fn completes_programs(&self) -> bool {
+        self.complete.as_deref() == Some("programs")
+    }
+    /// A value that is a list of strings, as lists have it
+    pub fn items(v: &Value) -> Vec<String> {
+        v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_owned)).collect()
+    }
+}
+
+/// What `save` answers
+#[derive(Deserialize, Debug, Default)]
+#[serde(default)]
+pub struct Reply {
+    pub ok: bool,
+    pub message: String,
+    /// The system lists changed: applying them needs the password
+    pub system: bool,
+}
+
+pub async fn pages() -> Result<Vec<Page>, String> {
+    serde_json::from_str(&run("pages", None).await?).map_err(|e| e.to_string())
+}
+
+/// Saves some or all fields; the others keep their values
+pub async fn save(values: serde_json::Map<String, Value>) -> Result<Reply, String> {
+    serde_json::from_str(&run("save", Some(Value::Object(values).to_string())).await?).map_err(|e| e.to_string())
 }
 
 pub fn monitors_json(displays: &[crate::displays::Display]) -> String {

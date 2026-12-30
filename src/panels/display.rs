@@ -2,6 +2,7 @@
 use super::note;
 use crate::ctx::{Ctx, Topic};
 use crate::displays;
+use crate::settings::Spec;
 use crate::widgets::*;
 use gtk4::{glib, prelude::*};
 use std::cell::{Cell, RefCell};
@@ -66,22 +67,17 @@ pub(super) fn display(ctx: &Rc<Ctx>, p: &gtk4::Box) {
         }
     });
     // Which workspaces the screen gets: a field of the settings program, saved right away
-    let fields: Rc<RefCell<Vec<serde_json::Value>>> = Default::default();
+    let fields: Rc<RefCell<Vec<Spec>>> = Default::default();
     // The note below the form, for what saving says; set once it exists
     let blocks_note: Rc<RefCell<Option<gtk4::Label>>> = Default::default();
     let (f, e, c, r, n) = (fields.clone(), edit.clone(), cur.clone(), resync.clone(), blocks_note.clone());
     let blocks = Stepper::new(&card, "Workspaces", move |i| {
         let name = e.borrow()[c.get()].name.clone();
-        let Some(field) = f.borrow().iter().find(|x| x["screen"] == name.as_str()).cloned() else {
-            return;
-        };
-        let Some(value) = field["options"].get(i).cloned() else {
-            return;
-        };
+        let field = f.borrow().iter().find(|x| x.screen.as_deref() == Some(name.as_str())).cloned();
+        let Some((field, value)) = field.and_then(|x| Some((x.id.clone(), x.options.get(i)?.clone()))) else { return };
         let (f, r, n) = (f.clone(), r.clone(), n.clone());
         glib::spawn_future_local(async move {
-            let input = serde_json::json!({ field["id"].as_str().unwrap_or_default(): value }).to_string();
-            let reply = crate::settings::run("save", Some(input)).await;
+            let reply = crate::settings::save([(field, value.into())].into_iter().collect()).await;
             if let Some(note) = n.borrow().as_ref() {
                 note.set_label(&match &reply {
                     Ok(_) => "Workspaces saved.".to_owned(),
@@ -142,18 +138,10 @@ pub(super) fn display(ctx: &Rc<Ctx>, p: &gtk4::Box) {
         let v = placements(d, &all);
         place.set(v.iter().map(|x| x.0.clone()).collect(), 0);
         *pl.borrow_mut() = v;
-        let field = fl.borrow().iter().find(|x| x["screen"] == d.name.as_str()).cloned();
+        let field = fl.borrow().iter().find(|f| f.screen.as_deref() == Some(d.name.as_str())).cloned();
         blocks.root().set_visible(field.is_some());
         if let Some(f) = field {
-            let options: Vec<String> =
-                f["options"].as_array().into_iter().flatten().filter_map(|o| o.as_str().map(str::to_owned)).collect();
-            blocks.set(options.clone(), options.iter().position(|o| f["value"] == o.as_str()).unwrap_or(0));
-            if f["value"] == f["default"] {
-                blocks.root().add_css_class("default")
-            } else {
-                blocks.root().remove_css_class("default")
-            }
-            blocks.root().set_tooltip_text(super::settings::tooltip(&f).as_deref());
+            super::settings::show_choice(&blocks, &f);
         }
     }));
     resync();
@@ -197,17 +185,14 @@ pub(super) fn display(ctx: &Rc<Ctx>, p: &gtk4::Box) {
     });
 }
 
-/// The settings program's fields that belong to a screen (`"screen"`), from its pages for this drop-down
-async fn screen_fields() -> Vec<serde_json::Value> {
-    let Ok(text) = crate::settings::run("pages", None).await else {
-        return Vec::new();
-    };
-    let pages: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
+/// The settings program's fields that belong to a screen (`screen`), from its pages for this drop-down
+async fn screen_fields() -> Vec<Spec> {
+    let pages = crate::settings::pages().await.unwrap_or_default();
     pages
-        .iter()
-        .filter(|p| p["place"] == "display")
-        .flat_map(|p| p["fields"].as_array().cloned().unwrap_or_default())
-        .filter(|f| f["screen"].is_string())
+        .into_iter()
+        .filter(|p| p.place.as_deref() == Some("display"))
+        .flat_map(|p| p.fields)
+        .filter(|f| f.screen.is_some())
         .collect()
 }
 
