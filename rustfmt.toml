@@ -1,0 +1,3 @@
+# cargo fmt keeps the code in this shape
+max_width = 120
+use_small_heuristics = "Max"

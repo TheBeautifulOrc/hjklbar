@@ -54,6 +54,7 @@ impl Bar {
         let (left, right) = (hbox(5), hbox(5));
         right.set_halign(gtk4::Align::End);
         let root = gtk4::CenterBox::new();
+        root.add_css_class("bar");
         root.set_start_widget(Some(&left));
         root.set_end_widget(Some(&right));
         win.set_child(Some(&root));
@@ -65,7 +66,11 @@ impl Bar {
                 pill.add_css_class("pill");
                 pill.set_widget_name(name);
                 pill.set_hexpand(false); // otherwise an open panel stretches its pill
-                if *kind == Kind::Workspaces { left.append(&pill) } else { right.append(&pill) }
+                if *kind == Kind::Workspaces {
+                    left.append(&pill)
+                } else {
+                    right.append(&pill)
+                }
                 Item { kind: *kind, pill }
             })
             .collect();
@@ -102,7 +107,11 @@ impl Bar {
                 item.pill.add_controller(click);
             }
             if matches!(item.kind, Kind::Volume | Kind::Brightness) {
-                let (scroll, c, kind) = (gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL), ctx.clone(), item.kind);
+                let (scroll, c, kind) = (
+                    gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL),
+                    ctx.clone(),
+                    item.kind,
+                );
                 scroll.connect_scroll(move |_, _, dy| {
                     let by = -dy.clamp(-1.0, 1.0) * 5.0;
                     if kind == Kind::Volume {
@@ -122,15 +131,30 @@ impl Bar {
             }
         }
 
+        // While any bar is active, every screen catches clicks: a click leaves the bar and focuses the window under it.
+        // The click itself can't go through, because the active bar holds the keyboard exclusively.
         let away = gtk4::GestureClick::new();
         away.set_button(0);
         let b = Rc::downgrade(&bar);
-        away.connect_pressed(move |_, _, _, _| {
-            if let Some(b) = b.upgrade() {
-                b.leave()
+        away.connect_pressed(move |_, _, x, y| {
+            let Some(b) = b.upgrade() else { return };
+            b.ctx.bar_active.set(false);
+            b.ctx.notify(Topic::Bars);
+            let at = b.monitor.geometry();
+            if let Some(w) = crate::hypr::window_at(at.x() as f64 + x, at.y() as f64 + y) {
+                crate::hypr::focus_window(&w);
             }
         });
         bar.scrim.add_controller(away);
+        let b = Rc::downgrade(&bar);
+        ctx.on(Topic::Bars, &bar.window, move || {
+            let Some(b) = b.upgrade() else { return };
+            let any = b.ctx.bar_active.get();
+            if b.active.get() && !any {
+                b.leave();
+            }
+            b.scrim.set_visible(any);
+        });
 
         bar.window.add_controller(bar.keys());
         bar.window.present();
@@ -156,8 +180,9 @@ impl Bar {
         if self.active.replace(true) {
             return;
         }
-        self.scrim.present();
         self.window.set_keyboard_mode(KeyboardMode::Exclusive);
+        self.ctx.bar_active.set(true);
+        self.ctx.notify(Topic::Bars);
         if !self.items[self.current.get()].pill.is_visible() {
             self.step(1);
         }
@@ -165,10 +190,13 @@ impl Bar {
     }
     pub fn leave(&self) {
         self.close();
-        self.active.set(false);
+        let was = self.active.replace(false);
         self.window.set_keyboard_mode(KeyboardMode::None);
-        self.scrim.set_visible(false);
         self.mark();
+        if was {
+            self.ctx.bar_active.set(false);
+            self.ctx.notify(Topic::Bars);
+        }
     }
     pub fn open_kind(self: &Rc<Self>, kind: Kind) {
         if let Some(i) = self.items.iter().position(|i| i.kind == kind && i.pill.is_visible()) {
@@ -219,7 +247,8 @@ impl Bar {
         self.close();
         let item = &self.items[self.current.get()];
         self.ctx.set_detail(item.kind.detail());
-        let pop = gtk4::Popover::builder().autohide(false).has_arrow(false).position(gtk4::PositionType::Bottom).build();
+        let pop =
+            gtk4::Popover::builder().autohide(false).has_arrow(false).position(gtk4::PositionType::Bottom).build();
         pop.set_offset(0, 6);
         let panel = panels::build(&self.ctx, item.kind);
         pop.set_child(Some(&panel));
@@ -245,7 +274,11 @@ impl Bar {
     /// Returns true if the key was used.
     fn key(self: &Rc<Self>, k: gdk::Key, m: gdk::ModifierType) -> bool {
         use gdk::Key;
-        if !self.active.get() || m.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK) {
+        if !self.active.get()
+            || m.intersects(
+                gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK,
+            )
+        {
             return false;
         }
         let panel = self.popover.borrow().as_ref().and_then(|p| p.child());
@@ -257,7 +290,11 @@ impl Bar {
                 Key::Escape | Key::q => self.leave(),
                 k => match k.to_unicode().and_then(|c| c.to_digit(10)) {
                     Some(d) => {
-                        let id = crate::hypr::target(&self.ctx.hypr.borrow(), &self.monitor.connector().unwrap_or_default(), if d == 0 { 10 } else { d as i64 });
+                        let id = crate::hypr::target(
+                            &self.ctx.hypr.borrow(),
+                            &self.monitor.connector().unwrap_or_default(),
+                            if d == 0 { 10 } else { d as i64 },
+                        );
                         crate::hypr::focus_workspace(id);
                         self.leave();
                     }
@@ -267,14 +304,31 @@ impl Bar {
             return true;
         };
         let focus = gtk4::prelude::GtkWindowExt::focus(&self.window);
-        let mut typing = false;
+        let mut field: Option<gtk4::Editable> = None;
         let mut arrows = false;
         let mut w = focus.clone();
         while let Some(x) = w {
-            typing |= x.is::<gtk4::Text>();
+            if field.is_none() && (x.is::<gtk4::Entry>() || x.is::<gtk4::PasswordEntry>()) {
+                field = x.downcast_ref::<gtk4::Editable>().cloned();
+            }
             arrows |= x.has_css_class(USES_ARROWS);
             w = x.parent();
         }
+        // Type-in fields work like vim (widgets::vim_entry): `i` starts typing, Esc and Enter stop
+        if let Some(f) = &field {
+            match (f.is_editable(), k) {
+                (true, Key::Escape) => {
+                    f.set_editable(false);
+                    return true;
+                }
+                (false, Key::i) => {
+                    f.set_editable(true);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        let typing = field.as_ref().is_some_and(|f| f.is_editable());
         let calendar = focus.as_ref().is_some_and(|f| f.is::<gtk4::Calendar>());
         if let Some(s) = focus.as_ref().and_then(|f| f.downcast_ref::<gtk4::Switch>()) {
             // GTK doesn't bind these for switches inside a popover
@@ -334,7 +388,19 @@ fn battery_icon(percent: u32, charging: bool) -> &'static str {
     if charging {
         return "\u{f0084}";
     }
-    ["\u{f008e}", "\u{f007a}", "\u{f007b}", "\u{f007c}", "\u{f007d}", "\u{f007e}", "\u{f007f}", "\u{f0080}", "\u{f0081}", "\u{f0082}", "\u{f0079}"][(percent.min(100) / 10) as usize]
+    [
+        "\u{f008e}",
+        "\u{f007a}",
+        "\u{f007b}",
+        "\u{f007c}",
+        "\u{f007d}",
+        "\u{f007e}",
+        "\u{f007f}",
+        "\u{f0080}",
+        "\u{f0081}",
+        "\u{f0082}",
+        "\u{f0079}",
+    ][(percent.min(100) / 10) as usize]
 }
 
 /// Keeps a pill's text current.
@@ -360,7 +426,11 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
             // Workspaces of another block (a screen that was unplugged) keep their full name
             let block = here.map(|h| crate::hypr::base(h.active));
             for ws in st.workspaces.iter().filter(|x| here.is_none() || x.monitor == name) {
-                let text = if block.is_none_or(|b| crate::hypr::base(ws.id) == b) { crate::hypr::short(ws) } else { ws.name.clone() };
+                let text = if block.is_none_or(|b| crate::hypr::base(ws.id) == b) {
+                    crate::hypr::short(ws)
+                } else {
+                    ws.name.clone()
+                };
                 let l = label(&text, "workspace");
                 if here.map_or_else(|| st.monitors.iter().any(|m| m.active == ws.id), |h| h.active == ws.id) {
                     l.add_css_class("active");
@@ -375,6 +445,9 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
     }
     let l = label("", "");
     l.set_ellipsize(gtk4::pango::EllipsizeMode::None);
+    // Centered, so that a pill with just an icon is a circle (min-width in style.css)
+    l.set_xalign(0.5);
+    l.set_hexpand(true);
     pill.append(&l);
     let w = pill.downgrade();
     let set = move |text: Option<String>| {
@@ -382,10 +455,10 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
             if p.is_visible() != text.is_some() {
                 p.set_visible(text.is_some());
             }
-            if let Some(t) = text {
-                if l.label() != t {
-                    l.set_label(&t);
-                }
+            if let Some(t) = text
+                && l.label() != t
+            {
+                l.set_label(&t);
             }
         }
     };
@@ -419,7 +492,8 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
         Kind::Gpu => {
             let s = c.sys.borrow();
             // On machines with two cards show the busier one
-            let best = s.gpus.iter().filter_map(|g| g.util).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.max(b))));
+            let best =
+                s.gpus.iter().filter_map(|g| g.util).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.max(b))));
             set((!s.gpus.is_empty()).then(|| match best {
                 Some(u) => format!("\u{f08ae} {u:.0}%"),
                 None => "\u{f08ae}".into(),
@@ -433,7 +507,11 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
         }
         Kind::Brightness => set(c.sys.borrow().backlight.as_ref().map(|b| format!("\u{f00df} {:.0}%", b.percent()))),
         Kind::Volume => set(c.audio.borrow().sink().map(|s| {
-            if s.muted { "\u{f075f} muted".into() } else { format!("{} {}%", ["\u{f057f}", "\u{f0580}", "\u{f057e}"][(s.volume as usize / 34).min(2)], s.volume) }
+            if s.muted {
+                "\u{f075f} muted".into()
+            } else {
+                format!("{} {}%", ["\u{f057f}", "\u{f0580}", "\u{f057e}"][(s.volume as usize / 34).min(2)], s.volume)
+            }
         })),
         Kind::Bluetooth => {
             let b = c.bt.borrow();
@@ -447,7 +525,9 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
             let n = c.net.borrow();
             set(n.available.then(|| match &n.ssid {
                 _ if n.online && n.wired => format!("\u{f0200} {}", n.interface),
-                Some(s) if n.online => format!("{} {s}", panels::wifi_icon(n.aps.iter().find(|a| a.active).map_or(100, |a| a.strength))),
+                Some(s) if n.online => {
+                    format!("{} {s}", panels::wifi_icon(n.aps.iter().find(|a| a.active).map_or(100, |a| a.strength)))
+                }
                 _ => "\u{f05aa} offline".into(),
             }))
         }
@@ -455,7 +535,9 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
         // Only with a settings program (settings.rs)
         Kind::Settings => set(crate::settings::program().map(|_| "\u{f0493}".into())),
         Kind::Power => set(Some("\u{f0425}".into())),
-        Kind::Clock => set(glib::DateTime::now_local().and_then(|n| n.format("%a. %d.%m.%Y - %T")).ok().map(Into::into)),
+        Kind::Clock => {
+            set(glib::DateTime::now_local().and_then(|n| n.format("%a. %d.%m.%Y - %T")).ok().map(Into::into))
+        }
         Kind::Workspaces => {}
     };
     if kind == Kind::Clock {

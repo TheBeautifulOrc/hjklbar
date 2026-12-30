@@ -143,10 +143,8 @@ fn fan() -> Option<u64> {
 }
 
 fn freq() -> f64 {
-    let v: Vec<f64> = dirs("/sys/devices/system/cpu")
-        .iter()
-        .filter_map(|d| num(d.join("cpufreq/scaling_cur_freq")))
-        .collect();
+    let v: Vec<f64> =
+        dirs("/sys/devices/system/cpu").iter().filter_map(|d| num(d.join("cpufreq/scaling_cur_freq"))).collect();
     if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 / 1000.0 }
 }
 
@@ -262,14 +260,18 @@ fn drm_clients() -> Clients {
     let me = fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
     let mut out = Clients::new();
     for p in dirs("/proc") {
-        if !file_name(&p).starts_with(|c: char| c.is_ascii_digit()) || fs::metadata(&p).map(|m| m.uid()).ok() != Some(me) {
+        if !file_name(&p).starts_with(|c: char| c.is_ascii_digit())
+            || fs::metadata(&p).map(|m| m.uid()).ok() != Some(me)
+        {
             continue;
         }
         for fd in fs::read_dir(p.join("fd")).into_iter().flatten().flatten() {
             if !fs::read_link(fd.path()).is_ok_and(|t| t.starts_with("/dev/dri")) {
                 continue;
             }
-            let Some(info) = read(p.join("fdinfo").join(fd.file_name())) else { continue };
+            let Some(info) = read(p.join("fdinfo").join(fd.file_name())) else {
+                continue;
+            };
             let (mut slot, mut id, mut eng) = (String::new(), String::new(), HashMap::new());
             for (k, v) in info.lines().filter_map(|l| l.split_once(':')) {
                 match k {
@@ -295,7 +297,9 @@ fn gpu_usage(old: &Clients, new: &Clients, slot: &str, dt: f64) -> (f64, Vec<(St
     let mut engines: HashMap<&str, f64> = HashMap::new();
     let mut procs: HashMap<&str, f64> = HashMap::new();
     for (key, (name, eng)) in new.iter().filter(|(k, _)| k.0 == slot) {
-        let Some((_, before)) = old.get(key) else { continue };
+        let Some((_, before)) = old.get(key) else {
+            continue;
+        };
         let mut top = 0f64;
         for (e, ns) in eng {
             let pct = ns.saturating_sub(*before.get(e).unwrap_or(ns)) as f64 / 1e7 / dt;
@@ -304,7 +308,8 @@ fn gpu_usage(old: &Clients, new: &Clients, slot: &str, dt: f64) -> (f64, Vec<(St
         }
         *procs.entry(name).or_default() += top;
     }
-    let mut procs: Vec<_> = procs.into_iter().filter(|p| p.1 >= 0.1).map(|(n, p)| (n.to_owned(), p.min(100.0))).collect();
+    let mut procs: Vec<_> =
+        procs.into_iter().filter(|p| p.1 >= 0.1).map(|(n, p)| (n.to_owned(), p.min(100.0))).collect();
     procs.sort_by(|a, b| b.1.total_cmp(&a.1));
     (engines.values().fold(0f64, |a, b| a.max(*b)).min(100.0), procs)
 }
@@ -337,7 +342,8 @@ fn sample_gpu(g: &Gpu, old: &Clients, new: &Clients, dt: f64) -> GpuStats {
             }
         }
         Vendor::Nvidia => {
-            let q = "utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr,clocks.max.gr,fan.speed";
+            let q =
+                "utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr,clocks.max.gr,fan.speed";
             if let Ok(o) = Command::new("nvidia-smi")
                 .args([&format!("--query-gpu={q}"), "--format=csv,noheader,nounits", &format!("--id={}", g.slot)])
                 .output()
@@ -377,11 +383,14 @@ fn scan_procs() -> HashMap<u32, (String, u64, u64)> {
         .collect()
 }
 
+/// CPU time of each process when last read: name, user time, system time
+type ProcTimes = HashMap<u32, (String, u64, u64)>;
+
 pub fn spawn(tx: async_channel::Sender<Snapshot>, detail: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let gpus = detect_gpus();
         let mut stat = parse_stat(&read("/proc/stat").unwrap_or_default());
-        let mut procs: Option<(HashMap<u32, (String, u64, u64)>, Instant)> = None;
+        let mut procs: Option<(ProcTimes, Instant)> = None;
         let (mut clients, mut gpu_at, mut gpu_stats) = (drm_clients(), Instant::now(), Vec::new());
         let mut tick = 0u32;
         let mut first = true;
@@ -400,7 +409,7 @@ pub fn spawn(tx: async_channel::Sender<Snapshot>, detail: Arc<AtomicBool>) {
                 .collect();
             stat = new;
 
-            if tick % if wanted { 1 } else { 3 } == 0 && !gpus.is_empty() {
+            if tick.is_multiple_of(if wanted { 1 } else { 3 }) && !gpus.is_empty() {
                 let now = drm_clients();
                 let dt = gpu_at.elapsed().as_secs_f64().max(0.05);
                 gpu_stats = gpus.iter().map(|g| sample_gpu(g, &clients, &now, dt)).collect();
@@ -436,7 +445,9 @@ pub fn spawn(tx: async_channel::Sender<Snapshot>, detail: Arc<AtomicBool>) {
                 freq_mhz: if wanted { freq() } else { 0.0 },
                 temp: cpu_temp(),
                 fan: if wanted { fan() } else { None },
-                load: read("/proc/loadavg").map(|l| l.split(' ').take(3).collect::<Vec<_>>().join("  ")).unwrap_or_default(),
+                load: read("/proc/loadavg")
+                    .map(|l| l.split(' ').take(3).collect::<Vec<_>>().join("  "))
+                    .unwrap_or_default(),
                 mem: parse_meminfo(&read("/proc/meminfo").unwrap_or_default()),
                 battery: battery(),
                 backlight: backlight(),
@@ -449,7 +460,6 @@ pub fn spawn(tx: async_channel::Sender<Snapshot>, detail: Arc<AtomicBool>) {
         }
     });
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -485,7 +495,10 @@ mod tests {
     #[test]
     fn gpu_usage_picks_busiest_engine() {
         let c = |r: u64, v: u64| {
-            Clients::from([(("s".into(), "1".into()), ("app".into(), HashMap::from([("render".into(), r), ("video".into(), v)])))])
+            Clients::from([(
+                ("s".into(), "1".into()),
+                ("app".into(), HashMap::from([("render".into(), r), ("video".into(), v)])),
+            )])
         };
         let (u, p) = gpu_usage(&c(0, 0), &c(500_000_000, 100_000_000), "s", 1.0);
         assert!((u - 50.0).abs() < 0.01 && p[0].0 == "app");

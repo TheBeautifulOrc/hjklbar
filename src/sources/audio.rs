@@ -1,6 +1,7 @@
 //! Volume control through PipeWire's PulseAudio interface (`pactl`).
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -84,11 +85,19 @@ impl Control {
     }
     pub fn volume(&self, sink: bool, pct: u32) {
         let p = format!("{}%", pct.min(100));
-        if sink { self.send(&["set-sink-volume", "@DEFAULT_SINK@", &p]) } else { self.send(&["set-source-volume", "@DEFAULT_SOURCE@", &p]) }
+        if sink {
+            self.send(&["set-sink-volume", "@DEFAULT_SINK@", &p])
+        } else {
+            self.send(&["set-source-volume", "@DEFAULT_SOURCE@", &p])
+        }
     }
     pub fn mute(&self, sink: bool, on: bool) {
         let m = if on { "1" } else { "0" };
-        if sink { self.send(&["set-sink-mute", "@DEFAULT_SINK@", m]) } else { self.send(&["set-source-mute", "@DEFAULT_SOURCE@", m]) }
+        if sink {
+            self.send(&["set-sink-mute", "@DEFAULT_SINK@", m])
+        } else {
+            self.send(&["set-source-mute", "@DEFAULT_SOURCE@", m])
+        }
     }
     pub fn select(&self, sink: bool, name: &str) {
         self.send(&[if sink { "set-default-sink" } else { "set-default-source" }, name]);
@@ -112,7 +121,17 @@ pub fn spawn(tx: async_channel::Sender<State>) -> Control {
     });
     std::thread::spawn(move || {
         loop {
-            let child = Command::new("pactl").arg("subscribe").env("LC_ALL", "C").stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+            let mut subscribe = Command::new("pactl");
+            subscribe.arg("subscribe").env("LC_ALL", "C").stdout(Stdio::piped()).stderr(Stdio::null());
+            // Ends with the bar, however that ends: left over, each one would hold a connection, until PipeWire
+            // refuses new ones ("too many client application connections")
+            unsafe {
+                subscribe.pre_exec(|| {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                    Ok(())
+                });
+            }
+            let child = subscribe.spawn();
             let mut last = state();
             if tx.send_blocking(last.clone()).is_err() {
                 return;
@@ -123,7 +142,9 @@ pub fn spawn(tx: async_channel::Sender<State>) -> Control {
                 std::thread::spawn(move || {
                     for l in BufReader::new(out).lines().map_while(Result::ok) {
                         // Client events are caused by our own pactl calls; reacting to them would loop
-                        if [" sink #", " source #", " server", " card #"].iter().any(|k| l.contains(k)) && etx.send(()).is_err() {
+                        if [" sink #", " source #", " server", " card #"].iter().any(|k| l.contains(k))
+                            && etx.send(()).is_err()
+                        {
                             return;
                         }
                     }
@@ -160,7 +181,12 @@ mod tests {
                 "properties":{{"device.bus":"pci"}},"ports":[{{"name":"p","description":"Port {n}","availability":"{avail}"}}]}}"#
             )
         };
-        let j = format!("[{},{},{}]", dev("hdmi", "not available"), dev("spk", "availability unknown"), dev("spk.monitor", "available"));
+        let j = format!(
+            "[{},{},{}]",
+            dev("hdmi", "not available"),
+            dev("spk", "availability unknown"),
+            dev("spk.monitor", "available")
+        );
         let v = parse(&j, "spk");
         assert_eq!(v.len(), 1);
         assert_eq!((v[0].label.as_str(), v[0].volume, v[0].default), ("Port spk", 50, true));

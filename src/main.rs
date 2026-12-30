@@ -1,12 +1,10 @@
-mod audio;
 mod bar;
 mod ctx;
-mod dbus;
-mod hypr;
 mod panels;
-mod settings;
-mod sys;
+mod sources;
 mod widgets;
+
+use sources::{audio, bluetooth, dbus, displays, hypr, network, settings, sys};
 
 use gtk4::{gdk, gio, glib, prelude::*};
 use std::cell::RefCell;
@@ -22,25 +20,34 @@ pub fn dry_run(what: &str) -> bool {
     dry
 }
 
-const HELP: &str = "hjklbar - status bar with keyboard-driven drop-downs
+fn help() -> String {
+    let names: Vec<&str> = panels::Kind::ALL.iter().map(|k| k.1).collect();
+    format!(
+        "hjklbar - status bar with keyboard-driven drop-downs
 
   hjklbar            start the bar
   hjklbar toggle     enter or leave the bar (bind this to SUPER+TAB)
   hjklbar open NAME  open one drop-down
   hjklbar quit       stop the bar
 
-NAME: workspaces cpu memory gpu battery brightness volume bluetooth network display clock settings power
+NAME: {}
 
-Keys: h/j/k/l work like the arrow keys everywhere except while typing.
-Left/Right to move, Down or Enter to open, Up/Down inside a drop-down, Left/Right to change a value, Tab for the next drop-down, Esc to go back, 0-9 for a workspace.
-";
+Keys: h/j/k/l move like the arrow keys everywhere: Left/Right between items, Down or Enter to open, Up/Down inside a
+drop-down, Left/Right to change a value, Tab for the next drop-down, Esc to go back, 0-9 for a workspace.
+Type-in fields: i starts typing, Esc stops.
+",
+        names.join(" ")
+    )
+}
 
 type Bars = Rc<RefCell<Vec<Rc<bar::Bar>>>>;
 
 fn load_css(display: &gdk::Display) {
     let add = |f: &dyn Fn(&gtk4::CssProvider), priority| {
         let p = gtk4::CssProvider::new();
-        p.connect_parsing_error(|_, s, e| eprintln!("hjklbar: css line {}: {}", s.start_location().lines() + 1, e.message()));
+        p.connect_parsing_error(|_, s, e| {
+            eprintln!("hjklbar: css line {}: {}", s.start_location().lines() + 1, e.message())
+        });
         f(&p);
         gtk4::style_context_add_provider_for_display(display, &p, priority);
     };
@@ -52,7 +59,9 @@ fn load_css(display: &gdk::Display) {
 }
 
 fn start(app: &gtk4::Application, bars: &Bars) {
-    let Some(display) = gdk::Display::default() else { return };
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
     if !gtk4_layer_shell::is_supported() {
         eprintln!("hjklbar: this compositor doesn't support layer-shell");
         app.quit();
@@ -100,8 +109,12 @@ fn main() -> glib::ExitCode {
         _ => false,
     };
     if !valid {
-        print!("{HELP}");
-        return if matches!(args[..], ["-h" | "--help" | "help"]) { glib::ExitCode::SUCCESS } else { glib::ExitCode::from(2) };
+        print!("{}", help());
+        return if matches!(args[..], ["-h" | "--help" | "help"]) {
+            glib::ExitCode::SUCCESS
+        } else {
+            glib::ExitCode::from(2)
+        };
     }
 
     let app = gtk4::Application::new(Some("io.github.hjklbar"), gio::ApplicationFlags::HANDLES_COMMAND_LINE);
@@ -113,10 +126,10 @@ fn main() -> glib::ExitCode {
         match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
             ["toggle"] => {
                 let active: Vec<_> = bars.borrow().iter().filter(|b| b.is_active()).cloned().collect();
-                if active.is_empty() {
-                    if let Some(b) = focused(&bars) {
-                        b.enter();
-                    }
+                if active.is_empty()
+                    && let Some(b) = focused(&bars)
+                {
+                    b.enter();
                 }
                 active.iter().for_each(|b| b.leave());
             }

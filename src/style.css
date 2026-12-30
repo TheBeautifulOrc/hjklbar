@@ -1,5 +1,7 @@
 /* Override anything here in ~/.config/hjklbar/style.css */
 window.hjklbar { background: transparent; }
+/* Space to the screen edges: the same as Hyprland's windows have (gaps_out 5) */
+.bar { padding: 5px 5px 0 5px; }
 /* Fully transparent windows are never drawn, and then get no clicks */
 window.hjklbar-scrim { background: rgba(0, 0, 0, 0.01); }
 
@@ -15,6 +17,8 @@ window.hjklbar-scrim { background: rgba(0, 0, 0, 0.01); }
   border-radius: 20px;
   padding: 0 10px;
   min-height: 34px;
+  /* Never narrower than a circle: 14px + 2 x 10px padding = 34px */
+  min-width: 14px;
   border: none;
   box-shadow: none;
 }
@@ -59,6 +63,50 @@ window.hjklbar-scrim { background: rgba(0, 0, 0, 0.01); }
 .panel button.stepper { background: transparent; padding: 6px 10px; }
 .panel button.stepper:hover { background: rgba(255, 255, 255, 0.06); }
 .stepper .arrow { padding: 0 8px; font-size: 16px; }
+.stepper .arrow.end { opacity: 0.2; }
+
+/* ---- settings ---- */
+/* A heading above a card of settings, like modern settings apps */
+.panel .section { font-weight: bold; font-size: 12px; opacity: 0.7; margin: 14px 4px 0 4px; }
+.panel .group { background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 12px; padding: 8px 4px; }
+/* Every row of a card gets the same room inside as a choice button, so that text lines up and hover and focus
+   backgrounds don't touch it */
+.panel .group > * { padding-left: 8px; padding-right: 8px; }
+.panel .group > button.stepper { padding-top: 6px; padding-bottom: 6px; }
+/* A list in the middle of a card, like "Only on this machine" */
+.panel .group .subsection { font-size: 12px; opacity: 0.7; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+/* A setting at its default shows its value grey */
+.panel .default .stepper-value, .panel .default.stepper .stepper-value, .panel .default .slider-value,
+.panel .default entry text, .panel entry.default text { color: rgba(255, 255, 255, 0.45); }
+/* Hold-to-act buttons fill up while held */
+.panel progressbar.hold trough { min-height: 3px; background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
+.panel progressbar.hold progress { min-height: 3px; background: #ff8a65; border-radius: 2px; }
+/* Small and quiet: rarely needed, and it undoes every setting */
+.panel button.restore { padding: 3px 10px; font-size: 12px; background: rgba(255, 255, 255, 0.05); }
+.panel button.restore:hover { background: rgba(255, 138, 101, 0.18); }
+/* A turned-off slider */
+.panel .off scale { opacity: 0.3; }
+.panel .off label { opacity: 0.6; font-style: italic; }
+/* Differs from the shared setting */
+.panel .changed { color: #8ab4f8; font-weight: bold; }
+.panel button:disabled { opacity: 0.4; }
+/* Lists of type-in fields: names that don't resolve are red, with a warning sign */
+.panel .list { margin: 2px 0; }
+.panel entry.unresolved { color: #ff6b6b; }
+.panel .warn { color: #ff6b6b; font-size: 16px; }
+.panel button.remove { padding: 4px 8px; }
+.panel button.add { padding: 4px 10px; }
+.panel .suggest { opacity: 0.75; font-size: 12px; margin-left: 4px; }
+/* Thin, dark scrollbar beside scrolling lists and pages (widgets::scroll) */
+/* The room before it exists only while there is something to scroll */
+.panel scrolledwindow.scroll > scrollbar { background: transparent; border: none; margin-left: 10px; }
+.panel scrolledwindow.scroll > scrollbar trough { background: rgba(255, 255, 255, 0.04); border-radius: 3px; min-width: 4px; }
+.panel scrolledwindow.scroll > scrollbar slider { background: rgba(255, 255, 255, 0.22); border: none; border-radius: 3px; min-width: 4px; min-height: 40px; }
+.panel scrolledwindow.scroll > scrollbar slider:hover { background: rgba(255, 255, 255, 0.4); }
+.panel scrolledwindow.scroll > scrollbar button { min-height: 0; min-width: 0; padding: 0; border: none; background: none; }
+/* Type-in field in insert mode (after i) */
+.panel .insert { box-shadow: inset 0 0 0 2px #8ab4f8; }
+.panel label:disabled { opacity: 0.35; }
 
 .panel button:focus, .panel scale:focus, .panel switch:focus,
 .panel entry:focus-within, .panel calendar:focus {

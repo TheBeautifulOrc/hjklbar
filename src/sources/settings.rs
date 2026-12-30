@@ -1,11 +1,5 @@
-//! Settings of this machine, kept by a separate program that the gear drop-down talks to.
-//!
-//! The program is `$HJKLBAR_SETTINGS`, else `~/.config/system/device`. It speaks JSON:
-//!   `PROGRAM pages`         prints the settings: [{"title", "hint", "fields": [field, ...]}, ...]
-//!   `PROGRAM save`          reads {"id": value, ...}, prints {"ok", "message", "system"}
-//!   `PROGRAM monitors`      reads the displays (see `monitors_json`), saves them, prints the file it wrote
-//!   `PROGRAM apply-system`  opens a terminal to apply system changes
-//! A field is {"id", "label", "type": "text" | "integer" | "switch" | "heading", "value", "placeholder"}.
+//! The settings program: this machine's settings, kept by a separate program that the gear drop-down talks to.
+//! It is `$HJKLBAR_SETTINGS`, else `~/.config/system/device`; the JSON it speaks is described in the README.
 use gtk4::gio;
 use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt;
@@ -24,17 +18,22 @@ pub fn program() -> Option<PathBuf> {
 pub async fn run(command: &str, input: Option<String>) -> Result<String, String> {
     let program = program().ok_or("No settings program")?;
     let args = [program.as_os_str(), OsStr::new(command)];
-    let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE;
+    let flags =
+        gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE;
     let p = gio::Subprocess::newv(&args, flags).map_err(|e| e.to_string())?;
     let (out, err) = p.communicate_utf8_future(input).await.map_err(|e| e.to_string())?;
     if !p.is_successful() {
         let err = err.map(|e| e.trim().to_owned()).unwrap_or_default();
-        return Err(if err.is_empty() { format!("{command} failed") } else { err.lines().last().unwrap_or_default().to_owned() });
+        return Err(if err.is_empty() {
+            format!("{command} failed")
+        } else {
+            err.lines().last().unwrap_or_default().to_owned()
+        });
     }
     Ok(out.map(|o| o.to_string()).unwrap_or_default())
 }
 
-pub fn monitors_json(displays: &[crate::hypr::Display]) -> String {
+pub fn monitors_json(displays: &[crate::displays::Display]) -> String {
     let list: Vec<_> = displays
         .iter()
         .map(|d| {
@@ -48,11 +47,16 @@ pub fn monitors_json(displays: &[crate::hypr::Display]) -> String {
 }
 
 /// Saves the displays through the program; returns the file it wrote.
-pub fn save_monitors(displays: &[crate::hypr::Display]) -> std::io::Result<PathBuf> {
+pub fn save_monitors(displays: &[crate::displays::Display]) -> std::io::Result<PathBuf> {
     use std::io::{Error, Write};
     use std::process::{Command, Stdio};
     let program = program().ok_or_else(|| Error::other("no settings program"))?;
-    let mut child = Command::new(program).arg("monitors").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut child = Command::new(program)
+        .arg("monitors")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
     child.stdin.take().ok_or_else(|| Error::other("no stdin"))?.write_all(monitors_json(displays).as_bytes())?;
     let out = child.wait_with_output()?;
     if !out.status.success() {
@@ -66,7 +70,7 @@ mod tests {
     use super::*;
     #[test]
     fn displays_as_json() {
-        let d = crate::hypr::Display {
+        let d = crate::displays::Display {
             name: "DP-1".into(),
             description: String::new(),
             enabled: true,
