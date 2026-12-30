@@ -2,7 +2,7 @@
 #   git pull && cd arch && makepkg -si
 pkgname=hjklbar-git
 # Computed here, not in pkgver(), so that makepkg doesn't edit this tracked file
-pkgver=0.4.0.r$(git -C "${startdir%/*}" rev-list --count HEAD).g$(git -C "${startdir%/*}" rev-parse --short HEAD)
+pkgver=0.4.1.r$(git -C "${startdir%/*}" rev-list --count HEAD).g$(git -C "${startdir%/*}" rev-parse --short HEAD)
 pkgrel=1
 pkgdesc='Status bar for Hyprland with keyboard-driven drop-downs'
 arch=(x86_64 aarch64)
