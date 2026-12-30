@@ -20,10 +20,11 @@ pub enum Kind {
     Network,
     Display,
     Clock,
+    Settings,
     Power,
 }
 impl Kind {
-    pub const ALL: [(Kind, &'static str); 12] = [
+    pub const ALL: [(Kind, &'static str); 13] = [
         (Kind::Workspaces, "workspaces"),
         (Kind::Cpu, "cpu"),
         (Kind::Memory, "memory"),
@@ -35,6 +36,7 @@ impl Kind {
         (Kind::Network, "network"),
         (Kind::Display, "display"),
         (Kind::Clock, "clock"),
+        (Kind::Settings, "settings"),
         (Kind::Power, "power"),
     ];
     pub fn parse(s: &str) -> Option<Kind> {
@@ -61,6 +63,7 @@ pub fn build(ctx: &Rc<Ctx>, kind: Kind) -> gtk4::Box {
         Kind::Network => network(ctx, &p),
         Kind::Display => display(ctx, &p),
         Kind::Clock => clock(&p),
+        Kind::Settings => settings(ctx, &p),
         Kind::Power => power(ctx, &p),
     }
     p
@@ -668,6 +671,128 @@ fn display(ctx: &Rc<Ctx>, p: &gtk4::Box) {
         let text = c.display_note.borrow().clone();
         note.set_visible(!text.is_empty() && !pending);
         note.set_label(&text);
+    });
+}
+
+/// This machine's settings, as pages of fields described by the settings program (settings.rs)
+fn settings(ctx: &Rc<Ctx>, p: &gtk4::Box) {
+    heading(p, "Settings");
+    let loading = label("Loading…", "dim");
+    p.append(&loading);
+    let (c, w) = (ctx.clone(), p.downgrade());
+    glib::spawn_future_local(async move {
+        let pages = crate::settings::run("pages", None).await.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(|e| e.to_string()));
+        let Some(p) = w.upgrade() else { return };
+        p.remove(&loading);
+        match pages {
+            Ok(pages) => settings_pages(&c, &p, &pages),
+            Err(e) => p.append(&label(&format!("Couldn't read the settings: {e}"), "dim")),
+        }
+    });
+}
+
+enum Field {
+    Text(gtk4::Entry),
+    Switch(gtk4::Switch),
+}
+
+fn settings_pages(ctx: &Rc<Ctx>, p: &gtk4::Box, pages: &serde_json::Value) {
+    let pages = pages.as_array().cloned().unwrap_or_default();
+    let stack = gtk4::Stack::new();
+    stack.set_vhomogeneous(false);
+    let mut fields: Vec<(String, Field)> = Vec::new();
+    for (i, page) in pages.iter().enumerate() {
+        let box_ = vbox(6);
+        let hint = page["hint"].as_str().unwrap_or_default();
+        if !hint.is_empty() {
+            let h = label(hint, "dim");
+            h.set_wrap(true);
+            h.set_ellipsize(gtk4::pango::EllipsizeMode::None);
+            h.set_max_width_chars(40);
+            box_.append(&h);
+        }
+        for f in page["fields"].as_array().into_iter().flatten() {
+            let (id, text) = (f["id"].as_str().unwrap_or_default().to_owned(), f["label"].as_str().unwrap_or_default());
+            match f["type"].as_str().unwrap_or_default() {
+                "heading" => drop(heading(&box_, text)),
+                "switch" => {
+                    let s = switch(&box_, text);
+                    s.set_active(f["value"].as_bool().unwrap_or(false));
+                    fields.push((id, Field::Switch(s)));
+                }
+                kind => {
+                    let row = hbox(12);
+                    let t = label(text, "");
+                    t.set_hexpand(true);
+                    let e = gtk4::Entry::builder()
+                        .text(f["value"].as_str().unwrap_or_default())
+                        .placeholder_text(f["placeholder"].as_str().unwrap_or_default())
+                        .width_chars(16)
+                        .build();
+                    if kind == "integer" {
+                        e.set_input_purpose(gtk4::InputPurpose::Digits);
+                    }
+                    row.append(&t);
+                    row.append(&e);
+                    box_.append(&row);
+                    fields.push((id, Field::Text(e)));
+                }
+            }
+        }
+        stack.add_named(&box_, Some(&i.to_string()));
+    }
+    let titles: Vec<String> = pages.iter().map(|x| x["title"].as_str().unwrap_or_default().to_owned()).collect();
+    let st = stack.clone();
+    let pick = Stepper::new(p, "Page", move |i| st.set_visible_child_name(&i.to_string()));
+    pick.set(titles, 0);
+    let scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(380)
+        .child(&stack)
+        .build();
+    p.append(&scroll);
+
+    let save = button("Save");
+    p.append(&save);
+    let system = button("Apply system changes…");
+    system.set_visible(false);
+    p.append(&system);
+    let note = note(p);
+
+    let fields = Rc::new(fields);
+    let (n, sys) = (note.clone(), system.clone());
+    save.connect_clicked(move |_| {
+        let values: serde_json::Map<String, serde_json::Value> = fields
+            .iter()
+            .map(|(id, f)| {
+                let v = match f {
+                    Field::Text(e) => serde_json::Value::String(e.text().to_string()),
+                    Field::Switch(s) => serde_json::Value::Bool(s.is_active()),
+                };
+                (id.clone(), v)
+            })
+            .collect();
+        n.set_label("Saving…");
+        n.set_visible(true);
+        let (n, sys) = (n.clone(), sys.clone());
+        glib::spawn_future_local(async move {
+            let reply = crate::settings::run("save", Some(serde_json::Value::Object(values).to_string()))
+                .await
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(|e| e.to_string()));
+            match reply {
+                Ok(r) => {
+                    n.set_label(r["message"].as_str().unwrap_or_default());
+                    sys.set_visible(r["system"].as_bool().unwrap_or(false));
+                }
+                Err(e) => n.set_label(&format!("Couldn't save: {e}")),
+            }
+        });
+    });
+    let (c, n) = (ctx.clone(), note);
+    system.connect_clicked(move |b| {
+        b.set_visible(false);
+        run(&c, &n, "Opening a terminal…", async move { crate::settings::run("apply-system", None).await.map(drop) });
     });
 }
 

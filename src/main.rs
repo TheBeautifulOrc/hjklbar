@@ -4,6 +4,7 @@ mod ctx;
 mod dbus;
 mod hypr;
 mod panels;
+mod settings;
 mod sys;
 mod widgets;
 
@@ -28,7 +29,7 @@ const HELP: &str = "hjklbar - status bar with keyboard-driven drop-downs
   hjklbar open NAME  open one drop-down
   hjklbar quit       stop the bar
 
-NAME: workspaces cpu memory gpu battery brightness volume bluetooth network display clock power
+NAME: workspaces cpu memory gpu battery brightness volume bluetooth network display clock settings power
 
 Keys: h/j/k/l work like the arrow keys everywhere except while typing.
 Left/Right to move, Down or Enter to open, Up/Down inside a drop-down, Left/Right to change a value, Tab for the next drop-down, Esc to go back, 0-9 for a workspace.

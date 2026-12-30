@@ -452,6 +452,8 @@ fn fill(ctx: &Rc<Ctx>, kind: Kind, pill: &gtk4::Box, monitor: &gdk::Monitor) {
             }))
         }
         Kind::Display => set(Some("\u{f0379}".into())),
+        // Only with a settings program (settings.rs)
+        Kind::Settings => set(crate::settings::program().map(|_| "\u{f0493}".into())),
         Kind::Power => set(Some("\u{f0425}".into())),
         Kind::Clock => set(glib::DateTime::now_local().and_then(|n| n.format("%a. %d.%m.%Y - %T")).ok().map(Into::into)),
         Kind::Workspaces => {}

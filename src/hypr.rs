@@ -271,8 +271,15 @@ pub fn monitors_lua(displays: &[Display]) -> String {
     s
 }
 
-/// Writes ~/.config/hypr/monitors.lua, keeping the previous version as a backup.
+/// Saves the displays with the settings program if there is one (settings.rs), else writes
+/// ~/.config/hypr/monitors.lua, keeping the previous version as a backup.
 pub fn save(displays: &[Display]) -> std::io::Result<PathBuf> {
+    if crate::settings::program().is_some() {
+        if crate::dry_run("save displays with the settings program") {
+            return Ok(PathBuf::from("settings program"));
+        }
+        return crate::settings::save_monitors(displays);
+    }
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let file = home.join(".config/hypr/monitors.lua");
     let state = home.join(".local/state/hjklbar");
