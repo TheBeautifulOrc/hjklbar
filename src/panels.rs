@@ -435,6 +435,21 @@ fn network(ctx: &Rc<Ctx>, p: &gtk4::Box) {
         run(&c, &n, &format!("Connecting to {}…", ap.ssid), async move { dbus::connect(&bus, &dev, &ap, Some(&pw)).await });
     });
 
+    // Shows the prompt for a network
+    let prompt = {
+        let (n, a, t, title, e) = (note.clone(), ask.downgrade(), target.clone(), ask_title.clone(), entry.downgrade());
+        Rc::new(move |ap: dbus::Ap, why: Option<&str>| {
+            n.set_label(why.unwrap_or_default());
+            n.set_visible(why.is_some());
+            title.set_label(&format!("Password for {}", ap.ssid));
+            *t.borrow_mut() = Some(ap);
+            if let (Some(a), Some(e)) = (a.upgrade(), e.upgrade()) {
+                a.set_visible(true);
+                e.grab_focus();
+            }
+        })
+    };
+
     let (c, n, a) = (ctx.clone(), note.clone(), ask.clone());
     let list = RowList::new(move |ssid| {
         let net = c.net.borrow().clone();
@@ -443,16 +458,25 @@ fn network(ctx: &Rc<Ctx>, p: &gtk4::Box) {
         if ap.active {
             run(&c, &n, "Disconnecting…", async move { dbus::disconnect(&bus, &dev).await });
         } else if ap.saved.is_some() || ap.security == Security::Open {
-            run(&c, &n, &format!("Connecting to {}…", ap.ssid), async move { dbus::connect(&bus, &dev, &ap, None).await });
+            // If the saved password is missing or wrong, ask for it
+            n.set_label(&format!("Connecting to {}…", ap.ssid));
+            n.set_visible(true);
+            let (c, n, prompt) = (c.clone(), n.clone(), prompt.clone());
+            glib::spawn_future_local(async move {
+                match dbus::connect(&bus, &dev, &ap, None).await {
+                    Ok(()) => n.set_visible(false),
+                    Err(e) if e == dbus::NEEDS_PASSWORD => prompt(ap, Some(&e)),
+                    Err(e) => {
+                        c.notify(Topic::Net);
+                        n.set_label(&e);
+                    }
+                }
+            });
         } else if ap.security == Security::Enterprise {
             n.set_label("This network needs a user name and certificate. Set it up once with nmtui; after that you can connect here.");
             n.set_visible(true);
         } else {
-            n.set_visible(false);
-            ask_title.set_label(&format!("Password for {}", ap.ssid));
-            *target.borrow_mut() = Some(ap);
-            a.set_visible(true);
-            entry.grab_focus();
+            prompt(ap, None);
         }
     });
     let scroll = gtk4::ScrolledWindow::builder()

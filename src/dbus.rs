@@ -263,6 +263,11 @@ fn wifi_settings(sec: Security, password: Option<&str>) -> Variant {
     Variant::array_from_iter_with_type(outer, section)
 }
 
+/// Returned by `connect` when a saved profile of a protected network fails: its password is missing or wrong
+pub const NEEDS_PASSWORD: &str = "The saved password didn't work.";
+
+/// Connects with the saved profile, or with a new one if a password is given. A new profile replaces the saved one
+/// once it works.
 pub async fn connect(bus: &gio::DBusConnection, dev: &str, ap: &Ap, password: Option<&str>) -> Result<(), String> {
     let (active, created) = match (&ap.saved, password) {
         (Some(s), None) => {
@@ -281,7 +286,12 @@ pub async fn connect(bus: &gio::DBusConnection, dev: &str, ap: &Ap, password: Op
         let args = (format!("{NM}.Connection.Active"), "State").to_variant();
         let state = call(bus, NM, &active, "org.freedesktop.DBus.Properties", "Get", Some(args), 2000).await;
         match state.ok().and_then(|v| v.child_value(0).as_variant()?.get::<u32>()) {
-            Some(2) => return Ok(()),
+            Some(2) => {
+                if let (Some(_), Some(old)) = (&created, &ap.saved) {
+                    let _ = forget(bus, old).await;
+                }
+                return Ok(());
+            }
             Some(0 | 1) => continue,
             _ => break,
         }
@@ -290,6 +300,9 @@ pub async fn connect(bus: &gio::DBusConnection, dev: &str, ap: &Ap, password: Op
     if let Some(c) = created {
         let _ = forget(bus, &c).await;
         return Err("Couldn't connect. Check the password.".into());
+    }
+    if ap.security != Security::Open && ap.security != Security::Enterprise {
+        return Err(NEEDS_PASSWORD.into());
     }
     Err("Couldn't connect.".into())
 }
