@@ -1,10 +1,12 @@
 //! Small building blocks shared by the drop-downs.
 mod entry;
 mod rows;
+mod search;
 mod stepper;
 
 pub use entry::{ProgramEntry, vim_entry};
 pub use rows::{Row, RowList};
+pub use search::{Choices, SEARCHES, SearchChoice};
 pub use stepper::Stepper;
 
 use gtk4::{Align, Orientation, glib, pango, prelude::*};

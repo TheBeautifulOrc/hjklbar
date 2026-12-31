@@ -51,7 +51,7 @@ pub struct Page {
 pub struct Spec {
     pub id: String,
     pub label: String,
-    /// "text", "switch", "choice", "slider", "list" or "heading"
+    /// "text", "switch", "choice", "search", "slider", "list" or "heading"
     #[serde(rename = "type")]
     pub kind: String,
     pub value: Value,
@@ -60,6 +60,8 @@ pub struct Spec {
     pub help: Option<String>,
     pub placeholder: Option<String>,
     pub options: Vec<String>,
+    /// What a "search" offers
+    pub choices: Vec<Choice>,
     /// The name of a list's add button
     pub add: Option<String>,
     /// "programs": suggest program names and mark those that aren't one
@@ -73,6 +75,13 @@ pub struct Spec {
     pub disabled_by: Option<DisabledBy>,
     /// The screen it belongs to, for the display drop-down
     pub screen: Option<String>,
+}
+
+/// An option of a "search"
+#[derive(Deserialize, Clone, Debug)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
 }
 
 /// Greys a field out while another field has a value

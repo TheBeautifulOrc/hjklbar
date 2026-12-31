@@ -84,6 +84,15 @@ window.hjklbar-scrim { background: rgba(0, 0, 0, 0.01); }
 /* Small and quiet: rarely needed, and it undoes every setting */
 .panel button.restore { padding: 3px 10px; font-size: 12px; background: rgba(255, 255, 255, 0.05); }
 .panel button.restore:hover { background: rgba(255, 138, 101, 0.18); }
+/* A choice with a search: a button like a type-in field, and its list */
+.panel button.search { background: rgba(255, 255, 255, 0.1); }
+.panel button.search .arrow { opacity: 0.6; }
+.panel button.search.default label { color: rgba(255, 255, 255, 0.45); }
+.panel .search-list { padding: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+.panel .search-list listview { background: transparent; color: white; }
+.panel .search-list listview > row { padding: 5px 8px; border-radius: 8px; outline: none; }
+.panel .search-list listview > row:hover { background: rgba(255, 255, 255, 0.08); }
+.panel .search-list listview > row:selected { background: rgba(138, 180, 248, 0.3); color: white; }
 /* A turned-off slider */
 .panel .off scale { opacity: 0.3; }
 .panel .off label { opacity: 0.6; font-style: italic; }

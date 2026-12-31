@@ -69,6 +69,7 @@ enum Field {
     Text(gtk4::Entry),
     Switch(gtk4::Switch),
     Choice(Stepper, Vec<String>),
+    Search(SearchChoice),
     /// The list and its fields, and a function that replaces the items
     List(gtk4::Box, Entries, Replace),
     /// The slider with its value, whether it is turned off, and a function that shows that
@@ -81,6 +82,7 @@ impl Field {
             Field::Text(e) => e.text().to_string().into(),
             Field::Switch(s) => s.is_active().into(),
             Field::Choice(s, options) => options.get(s.index()).cloned().unwrap_or_default().into(),
+            Field::Search(s) => s.value().into(),
             Field::List(_, entries, _) => entries
                 .borrow()
                 .iter()
@@ -98,6 +100,7 @@ impl Field {
             Field::Text(e) => e.set_text(v.as_str().unwrap_or_default()),
             Field::Switch(s) => s.set_active(v.as_bool().unwrap_or(false)),
             Field::Choice(s, options) => s.set(options.clone(), position(options, v)),
+            Field::Search(s) => s.set(v.as_str().unwrap_or_default()),
             Field::List(_, _, replace) => replace(&Spec::items(v)),
             Field::Slider(_, scale, off, show) => {
                 if let Some(n) = v.as_f64() {
@@ -113,6 +116,7 @@ impl Field {
             Field::Text(e) => e.clone().upcast(),
             Field::Switch(s) => s.clone().upcast(),
             Field::Choice(s, _) => s.root().clone(),
+            Field::Search(s) => s.button.clone().upcast(),
             Field::List(b, ..) | Field::Slider(b, ..) => b.clone().upcast(),
         }
     }
@@ -161,6 +165,7 @@ fn tooltip(spec: &Spec) -> Option<String> {
             let items = Spec::items(d);
             if items.is_empty() { "none".into() } else { items.join(", ") }
         }),
+        "search" => d.as_str().map(|d| spec.choices.iter().find(|c| c.value == d).map_or(d, |c| &c.label).to_owned()),
         _ => d.as_str().map(str::to_owned),
     };
     let text = match default {
@@ -306,7 +311,7 @@ fn slider_field(spec: &Spec, changed: impl Fn() + Clone + 'static) -> Field {
 }
 
 /// The control for `spec`, added to `card`: most go into a row beside the name, a choice brings its own name, a list
-/// goes below its name. Returns the control and the label that names it.
+/// goes below its name, and a search opens its list below the row. Returns the control and the label that names it.
 fn build_field(spec: &Spec, card: &gtk4::Box, changed: &(impl Fn() + Clone + 'static)) -> (Field, gtk4::Label) {
     let row = hbox(12);
     let title = setting_title(&spec.label);
@@ -323,6 +328,14 @@ fn build_field(spec: &Spec, card: &gtk4::Box, changed: &(impl Fn() + Clone + 'st
             let s = Stepper::new(card, &spec.label, move |_| c());
             show_choice(&s, spec);
             return (Field::Choice(s.clone(), spec.options.clone()), s.title().clone());
+        }
+        "search" => {
+            let choices: Choices = Rc::new(spec.choices.iter().map(|c| (c.value.clone(), c.label.clone())).collect());
+            let s = SearchChoice::new(choices, spec.value.as_str().unwrap_or_default(), c);
+            row.append(&s.button);
+            card.append(&row);
+            card.append(&s.list);
+            return (Field::Search(s), title);
         }
         "list" => {
             let add = spec.add.as_deref().unwrap_or("Add");
@@ -534,6 +547,9 @@ mod tests {
         assert!(tooltip(&off).unwrap().ends_with("Default: off"));
         let list = spec(serde_json::json!({"type": "list", "help": "x", "default": []}));
         assert!(tooltip(&list).unwrap().ends_with("Default: none"));
+        let search = spec(serde_json::json!({"type": "search", "help": "x", "default": "de",
+            "choices": [{"value": "de", "label": "German"}]}));
+        assert!(tooltip(&search).unwrap().ends_with("Default: German"));
         assert_eq!(wrap("aaa bbb ccc", 7), "aaa bbb\nccc");
     }
     #[test]

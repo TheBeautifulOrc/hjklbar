@@ -1,7 +1,7 @@
 //! One bar per monitor, including keyboard navigation.
 use crate::ctx::{Ctx, Topic};
 use crate::panels::{self, Kind};
-use crate::widgets::{USES_ARROWS, bytes, hbox, label};
+use crate::widgets::{SEARCHES, USES_ARROWS, bytes, hbox, label};
 use gtk4::{gdk, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
@@ -325,6 +325,8 @@ impl Bar {
                     f.set_editable(true);
                     return true;
                 }
+                // Through the list below a search field
+                (true, Key::Up | Key::Down) if f.has_css_class(SEARCHES) => return false,
                 _ => {}
             }
         }

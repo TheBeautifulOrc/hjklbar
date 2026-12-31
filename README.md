@@ -133,6 +133,7 @@ flowchart TD
 | `sources/*.rs` | Everything that reads or changes the system: `sys`, `hypr`, `audio`, `network`, `bluetooth`, `displays` (monitor setup), `settings` (the settings program), `dbus` (shared D-Bus helpers, logind) |
 | `widgets/mod.rs` | Building blocks: labels, rows, sliders, graphs |
 | `widgets/entry.rs` | Type-in fields: vim-style insert mode, program fields with completion |
+| `widgets/search.rs` | A choice from many options: a drop-down list with a search field |
 | `widgets/stepper.rs`, `widgets/rows.rs` | A choice picked with Left/Right; lists of clickable rows |
 | `style.css` | The look; `~/.config/hjklbar/style.css` goes on top |
 
@@ -157,7 +158,8 @@ configuration files. The program is called with one argument and talks JSON:
 A field is `{"id", "label", "type", "value", "default", "help"}`; `help` shows when the pointer rests on it, so the
 drop-down itself carries no explanations.
 
-- `type`: `text` (with `placeholder`), `switch`, `choice` (with `options`), `slider` (with `min`, `max`, `step`,
+- `type`: `text` (with `placeholder`), `switch`, `choice` (with `options`), `search` (a drop-down with a search field for many
+  options, with `choices`: `[{"value", "label"}, …]`), `slider` (with `min`, `max`, `step`,
   `unit`; with `can_be_off` the value may be `false`), `list` (values are lists of strings, `add` names the add
   button) or `heading` (just `label`). Each heading starts a card that holds the fields below it.
 - `complete: "programs"` on `text` and `list`: suggest programs and mark names that aren't one.
