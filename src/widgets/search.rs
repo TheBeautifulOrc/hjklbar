@@ -39,7 +39,7 @@ pub fn search(choices: &[(String, String)], text: &str) -> Vec<usize> {
 }
 
 /// The button shows the picked option. Opened, the search field below it takes the typing right away; Up/Down or
-/// Ctrl+J/Ctrl+K go through the list, Enter or a click takes an option, Esc keeps the old one.
+/// the keys of `ProgramEntry` (Ctrl+J/Ctrl+K and so on) go through the list, Enter or a click takes an option, Esc keeps the old one.
 #[derive(Clone)]
 pub struct SearchChoice {
     pub button: gtk4::Button,
@@ -63,6 +63,8 @@ impl SearchChoice {
         // All the same width; otherwise the label inside would make it take the room next to the name
         button.set_hexpand(false);
         button.add_css_class("search");
+        // A click would take the focus from the search field, which closes the list, and then open it again
+        button.set_focus_on_click(false);
 
         let entry = gtk4::Entry::builder().placeholder_text("Type to search").build();
         entry.add_css_class(SEARCHES);
@@ -85,10 +87,11 @@ impl SearchChoice {
             .child(&view)
             .build();
         let nothing = label("Nothing found", "dim");
+        let hint = label("Ctrl+J/K or arrows pick, Enter takes, Esc closes", "suggest");
         let list = vbox(6);
         list.add_css_class("search-list");
         list.set_visible(false);
-        for w in [entry.upcast_ref::<gtk4::Widget>(), scrolled.upcast_ref(), nothing.upcast_ref()] {
+        for w in [entry.upcast_ref::<gtk4::Widget>(), scrolled.upcast_ref(), nothing.upcast_ref(), hint.upcast_ref()] {
             list.append(w);
         }
 
@@ -182,8 +185,8 @@ impl SearchChoice {
                 Key::Up => at.saturating_sub(1),
                 Key::Page_Down => at + 7,
                 Key::Page_Up => at.saturating_sub(7),
-                Key::j | Key::n if ctrl => at + 1,
-                Key::k | Key::p if ctrl => at.saturating_sub(1),
+                Key::j | Key::l | Key::n if ctrl => at + 1,
+                Key::k | Key::h | Key::p if ctrl => at.saturating_sub(1),
                 _ => return glib::Propagation::Proceed,
             };
             if n > 0 {
@@ -300,6 +303,8 @@ mod tests {
         press(Key::Down, none);
         press(Key::j, ModifierType::CONTROL_MASK);
         press(Key::Up, none);
+        press(Key::l, ModifierType::CONTROL_MASK);
+        press(Key::h, ModifierType::CONTROL_MASK);
         press(Key::Return, none);
         assert_eq!((s.value().as_str(), changes.get()), ("fr", 2));
         // Esc (bar.rs ends the typing) keeps the option, and so does Enter without a match
@@ -311,7 +316,8 @@ mod tests {
         assert!(s.list.is_visible());
         entry.set_editable(false);
         assert_eq!((s.value().as_str(), changes.get(), s.list.is_visible()), ("fr", 2, false));
-        // A click on the button closes it again
+        // A click on the button closes it again; it must not take the focus first, which would close it, too
+        assert!(!s.button.gets_focus_on_click());
         s.button.emit_clicked();
         s.button.emit_clicked();
         assert!(!s.list.is_visible());
