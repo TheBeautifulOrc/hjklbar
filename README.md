@@ -1,5 +1,8 @@
 # hjklbar
 
+> **Moved:** hjklbar is now part of [hjkland](https://github.com/TheBeautifulOrc/hjkland), with its whole history.
+> The package `hjkland-git` replaces `hjklbar-git`. Nothing new happens here.
+
 *Pronounced "hykelbar".* A status bar for Hyprland with drop-downs you can drive from the keyboard, vim-style.
 Rust, GTK 4, layer-shell.
 
